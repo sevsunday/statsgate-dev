@@ -52,7 +52,7 @@ jobs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: vcpkg_cache
-        key: vcpkg-x86-rel-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'triplets/**') }}
+        key: vcpkg-x86-rel-newest
         restore-keys: vcpkg-x86-rel-
 
     # Host and target use the same triplet, so protobuf and abseil build once, not twice.
@@ -64,10 +64,23 @@ jobs:
         -DVCPKG_HOST_TRIPLET=x86-windows-static-md-release
 
     # Saves only when something new was built. Runs even if a later library or
-    # our own code fails, so finished work is never thrown away.
+    # our own code fails, so finished work is never thrown away. vcpkg names each
+    # saved library by its fingerprint, so the list of names identifies the set.
+    - name: Check for new libraries
+      id: libs
+      if: ${{ !cancelled() }}
+      run: |
+        $names = Get-ChildItem vcpkg_cache -Recurse -Filter *.zip -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object Name
+        if ($names) {
+          $bytes = [Text.Encoding]::UTF8.GetBytes($names -join "`n")
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLower()
+          "key=vcpkg-x86-rel-$hash" >> $env:GITHUB_OUTPUT
+        }
+
     - name: Save built libraries
-      if: ${{ !cancelled() && hashFiles('vcpkg_cache/**') != '' && !endsWith(steps.cache.outputs.cache-matched-key, hashFiles('vcpkg_cache/**')) }}
+      if: ${{ !cancelled() && steps.libs.outputs.key != '' && steps.libs.outputs.key != steps.cache.outputs.cache-matched-key }}
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: vcpkg_cache
-        key: vcpkg-x86-rel-${{ hashFiles('vcpkg_cache/**') }}
+        key: ${{ steps.libs.outputs.key }}
