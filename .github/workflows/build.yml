@@ -21,13 +21,12 @@ on:
 permissions:
   contents: read
 
-env:
-  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
-
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
 
     steps:
     - name: Checkout code
@@ -116,17 +115,3 @@ jobs:
         URL="https://upload.vsr.bz/api/v1/recorder/$SHA"
         PASS=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$URL" | jq -r .value)
         curl -sS --fail-with-body --retry 5 --retry-delay 20 -T recorder.zip -H "Authorization: Bearer $PASS" "$URL"
-
-  # TEST ONLY, removed before hand-over: same download and zip as send-to-vsr, no upload.
-  check-artifact:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/download-artifact@v4
-      with:
-        name: statsgate-nightly
-    - run: |
-        ls -la
-        zip recorder.zip statsgate.dll statslauncher.exe
-        sha256sum recorder.zip
-        file statsgate.dll statslauncher.exe

@@ -12,14 +12,13 @@ on:
 permissions:
   contents: read
 
-env:
-  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
-
 jobs:
   warm:
     if: github.repository == 'VTrider/statsgate'
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
 
     steps:
     - name: Checkout code
