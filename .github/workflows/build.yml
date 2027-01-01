@@ -7,48 +7,87 @@ on:
       - main
     paths:
       - 'include/**'
+      - 'lib/**'
+      - 'resource/**'
       - 'statslauncher/**'
       - 'statsrecorder/**'
+      - 'triplets/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
       - 'vcpkg.json'
+      - 'vcpkg-configuration.json'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 90
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Get CMake and Ninja
-      uses: lukka/get-cmake@latest
-
-    - name: Cache vcpkg binaries
-      uses: actions/cache@v6
-      with:
-        path: ${{ github.workspace }}/vcpkg_installed
-        key: ${{ runner.os }}-${{ hashFiles('**/vcpkg.json') }}
-
-    - name: Setup vcpkg
-      uses: lukka/run-vcpkg@v11
-      with:
-        vcpkgGitCommitId: 'b8922ae57c61d4192a504bbb955d19599fa68f2a'
+      uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
 
     - name: Setup x86 Dev Tools
-      uses: ilammy/msvc-dev-cmd@v1
+      uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       with:
         arch: x86
 
-    - name: Build
+    # Uses the commit pinned in vcpkg-configuration.json, so there is only one pin.
+    # This must come after the dev tools step, which points VCPKG_ROOT at
+    # Visual Studio's own copy of vcpkg.
+    - name: Get vcpkg
       run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $commit = (Get-Content vcpkg-configuration.json -Raw | ConvertFrom-Json).'default-registry'.baseline
+        git init -q vcpkg
+        git -C vcpkg fetch -q --depth 1 https://github.com/microsoft/vcpkg $commit
+        git -C vcpkg checkout -q FETCH_HEAD
+        ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
+        "VCPKG_ROOT=$env:GITHUB_WORKSPACE\vcpkg" >> $env:GITHUB_ENV
+
+    # Takes the newest saved cache. vcpkg then checks each library itself and
+    # only rebuilds the ones that don't match.
+    - name: Restore built libraries
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: vcpkg_cache
+        key: vcpkg-x86-release-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'triplets/**') }}
+        restore-keys: vcpkg-x86-release-
+
+    - name: Install libraries and configure
+      run: >
         cmake --preset x86-release
-        cmake --build --preset x86-release
+        -DVCPKG_OVERLAY_TRIPLETS="$env:GITHUB_WORKSPACE/triplets"
+        -DVCPKG_TARGET_TRIPLET=x86-windows-static-md-release
+        -DVCPKG_HOST_TRIPLET=x64-windows-release
+
+    # Saves only when something new was built. Runs even if a later library or
+    # our own code fails, so finished work is never thrown away.
+    - name: Save built libraries
+      if: ${{ !cancelled() && hashFiles('vcpkg_cache/**') != '' && !endsWith(steps.cache.outputs.cache-matched-key, hashFiles('vcpkg_cache/**')) }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: vcpkg_cache
+        key: vcpkg-x86-release-${{ hashFiles('vcpkg_cache/**') }}
+
+    - name: Build
+      run: cmake --build --preset x86-release
 
     - name: Upload binaries
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: statsgate-nightly
+        if-no-files-found: error
         path: |
           build/x86-release/bin/*.exe
           build/x86-release/bin/*.dll
