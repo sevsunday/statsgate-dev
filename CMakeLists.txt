@@ -26,3 +26,10 @@ endif()
 
 add_subdirectory(statslauncher)
 add_subdirectory(statsrecorder)
+
+# TEST ONLY
+find_package(glaze CONFIG REQUIRED)
+find_package(protobuf CONFIG REQUIRED)
+add_executable(reviewtest reviewtest/main.cpp statsrecorder/thread_guard.cpp statsrecorder/statsgate.pb.cc)
+target_include_directories(reviewtest PRIVATE statsrecorder)
+target_link_libraries(reviewtest PRIVATE compiler-options protobuf::libprotobuf glaze::glaze)
