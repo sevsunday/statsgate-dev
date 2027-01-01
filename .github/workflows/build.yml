@@ -56,6 +56,7 @@ jobs:
 
   # Sends the finished recorder to vsr.bz. If this fails, the build still passes.
   send-to-vsr:
+    if: github.repository == 'VTrider/statsgate'
     needs: build
     runs-on: ubuntu-latest
     continue-on-error: true
