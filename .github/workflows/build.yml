@@ -1,6 +1,7 @@
 name: Build Binaries
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -52,3 +53,25 @@ jobs:
           build/x86-release/bin/*.exe
           build/x86-release/bin/*.dll
           build/x86-release/bin/*.pdb
+
+  # Sends the finished recorder to vsr.bz. If this fails, the build still passes.
+  send-to-vsr:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      id-token: write
+
+    steps:
+    - name: Download binaries
+      uses: actions/download-artifact@v4
+      with:
+        name: statsgate-nightly
+
+    - name: Send the recorder to vsr.bz
+      run: |
+        zip recorder.zip statsgate.dll statslauncher.exe
+        SHA=$(sha256sum recorder.zip | cut -d' ' -f1)
+        URL="https://upload.vsr.bz/api/v1/recorder/$SHA"
+        PASS=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$URL" | jq -r .value)
+        curl -sS --fail-with-body --retry 5 --retry-delay 20 -T recorder.zip -H "Authorization: Bearer $PASS" "$URL"
