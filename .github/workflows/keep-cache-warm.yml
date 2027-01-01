@@ -6,8 +6,6 @@ name: Keep Library Cache Warm
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/project-thread-vnkcwt']
   schedule:
     - cron: '17 9 * * 1,4'
 
@@ -16,6 +14,7 @@ permissions:
 
 jobs:
   warm:
+    if: github.repository == 'VTrider/statsgate'
     runs-on: windows-latest
     timeout-minutes: 90
     env:
