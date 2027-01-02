@@ -134,9 +134,9 @@ namespace statsgate
 			.output_format = output_format::proto
 		};
 
-		static inline const std::string config_path = (mod_folder / "statsgate.toml").string();
+		static inline const std::filesystem::path config_path = mod_folder / "statsgate.toml";
 		
-		config client_config;
+		config client_config = default_config; // settings missing from the file keep their default
 		const type client_type;
 		std::atomic_flag* running_freestanding = nullptr; // for freestanding clients this will have a flag that controls the automatic hooks
 		bool recording = false;

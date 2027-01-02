@@ -836,24 +836,42 @@ namespace statsgate
 
 	void stat_client::write_default_config()
 	{
-		std::string _;
-		if (auto error = glz::write_file_toml(default_config, config_path, _))
+		// The folder doesn't exist yet the first time the recorder runs
+		std::error_code folder_error;
+		std::filesystem::create_directories(config_path.parent_path(), folder_error);
+
+		std::string text;
+		if (auto error = glz::write_toml(default_config, text))
 		{
-			exu2::PrintConsoleMessage("statsgate: Failed to regenerate default config, {}", glz::format_error(error, _));
+			exu2::PrintConsoleMessage("statsgate: Failed to regenerate default config, {}", glz::format_error(error, text));
+			return;
 		}
+
+		std::ofstream file(config_path, std::ios::binary);
+		file << text;
+		file.close();
+		if (!file)
+			exu2::PrintConsoleMessage("statsgate: Failed to write the default config file");
 	}
 
 	void stat_client::register_config()
 	{
-		std::string _;
-		if (!std::filesystem::exists(mod_folder / "statsgate.toml"))
+		if (!std::filesystem::exists(config_path))
 			write_default_config();
 
-		if (auto error = glz::read_file_toml(client_config, config_path, _))
+		std::ifstream file(config_path, std::ios::binary);
+		if (!file)
+			return; // client_config already has the default settings
+
+		const std::string text{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+		if (auto error = glz::read_toml(client_config, text))
 		{
-			exu2::PrintConsoleMessage("statsgate: Failed to parse config, please delete the file, falling back to default config: {}", glz::format_error(error, _));
+			exu2::PrintConsoleMessage("statsgate: Failed to parse config, please delete the file, falling back to default config: {}", glz::format_error(error, text));
 			client_config = default_config;
 		}
+
+		if (client_config.output_format == output_format::json)
+			exu2::PrintConsoleMessage("statsgate: WARNING: saving as json isn't supported yet, matches are saved as proto");
 	}
 
 	uint64_t stat_client::s64_from_h(Handle h)
