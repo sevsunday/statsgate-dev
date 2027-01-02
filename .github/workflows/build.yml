@@ -96,27 +96,6 @@ jobs:
     - name: Build
       run: cmake --build --preset x86-release
 
-    - name: TEST ONLY review checks
-      timeout-minutes: 8
-      run: |
-        $x = "$pwd/build/x86-release/bin/reviewtest.exe"
-        function T($name, $a, $sec) {
-          Write-Host "=== $name"
-          $p = Start-Process $x -ArgumentList $a -NoNewWindow -PassThru -RedirectStandardOutput "$name.txt" -RedirectStandardError "$name.err"
-          $null = $p.Handle
-          if ($p.WaitForExit($sec * 1000)) { $r = "exit $($p.ExitCode)" } else { $r = "HUNG after $sec s"; $p.Kill() }
-          Get-Content "$name.txt" -Tail 6; Get-Content "$name.err" -Tail 3; Write-Host "--> $r"
-        }
-        T mem "mem sessions/VTrider/2026-05-05-02-23-38.binpb.gz" 120
-        T utf8 "utf8" 20
-        T disk "disk" 20
-        T toml "toml" 20
-        T term "term" 20
-        T termsame "termsame" 20
-        T guard1 "guard" 40
-        T guard2 "guard" 40
-        exit 0
-
     - name: Upload binaries
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

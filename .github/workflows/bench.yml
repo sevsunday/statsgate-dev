@@ -1,0 +1,58 @@
+# TEST BENCH ONLY, not for VTrider. Builds each branch and runs it against a fake game. Uploads nothing.
+name: Test bench
+
+on:
+  push:
+    branches: [claude/project-thread-vnkcwt]
+    paths: ['bench/**', '.github/workflows/bench.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, fix-blank-kills, scan-objects-once, better-result-box, magnet-weapons, save-during-match, safer-thread-pausing, launcher-messages, small-fixes, all-changes]
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: tools }
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: src, ref: '${{ matrix.branch }}' }
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: ref, ref: all-changes }
+    - uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
+    - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      with: { arch: x86 }
+    - name: Get vcpkg
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $commit = (Get-Content src/vcpkg-configuration.json -Raw | ConvertFrom-Json).'default-registry'.baseline
+        git init -q vcpkg
+        git -C vcpkg fetch -q --depth 1 https://github.com/microsoft/vcpkg $commit
+        git -C vcpkg checkout -q FETCH_HEAD
+        ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
+        "VCPKG_ROOT=$env:GITHUB_WORKSPACE\vcpkg" >> $env:GITHUB_ENV
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: vcpkg_cache
+        key: vcpkg-x86-rel-newest
+        restore-keys: vcpkg-x86-rel-
+    - name: Build
+      working-directory: src
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        cmake --preset x86-release -DVCPKG_OVERLAY_TRIPLETS="$env:GITHUB_WORKSPACE/tools/triplets" -DVCPKG_TARGET_TRIPLET=x86-windows-static-md-release -DVCPKG_HOST_TRIPLET=x86-windows-static-md-release
+        cmake --build --preset x86-release
+    - name: Build the fake game
+      run: tools/bench/build.ps1 -src src -ref ref
+    - name: Run
+      timeout-minutes: 20
+      run: |
+        pip install -q protobuf pillow
+        python tools/bench/drive.py ${{ matrix.branch }} src/build/x86-release/bin ref
