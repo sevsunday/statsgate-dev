@@ -1,6 +1,7 @@
 // TEST BENCH ONLY. Pretends to be ExtraUtilities2.dll.
 #define EXU_EXPORTS
 #include <ExtraUtils.h>
+#include <exu_version.h>
 
 struct Bench { MisnExport* misn; MisnExport2* misn2; void (*handler)(unsigned long); void* build_callback; int minor, patch; };
 static Bench& bench() { static auto* b = reinterpret_cast<Bench*>(GetProcAddress(GetModuleHandleW(nullptr), "bench")); return *b; }
