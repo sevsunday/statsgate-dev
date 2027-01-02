@@ -1,5 +1,4 @@
 #include <Windows.h>
-#include <Tlhelp32.h>
 
 #include <array>
 #include <cwchar>
@@ -55,30 +54,6 @@ void CheckGameVersion(HANDLE process)
     throw std::runtime_error(std::format("Statsgate does not support game version 2.0.{}.{} yet. "
         "The recorder was not started, and your game is not affected.\n\n"
         "Check for a newer version of Statsgate and try again.", minor, patch));
-}
-
-HMODULE GetRemoteModuleHandle(DWORD processId, const char* moduleName)
-{
-    HMODULE hMod = NULL;
-    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, processId);
-    if (hSnap != INVALID_HANDLE_VALUE)
-    {
-        MODULEENTRY32 me32{};
-        me32.dwSize = sizeof(MODULEENTRY32);
-        if (Module32First(hSnap, &me32))
-        {
-            do
-            {
-                if (_stricmp(me32.szModule, moduleName) == 0)
-                {
-                    hMod = me32.hModule;
-                    break;
-                }
-            } while (Module32Next(hSnap, &me32));
-        }
-        CloseHandle(hSnap);
-    }
-    return hMod;
 }
 
 std::filesystem::path GetLauncherFolder()
@@ -165,10 +140,12 @@ int wmain(int argc, wchar_t** argv)
         if (!injectionHandle)
             throw std::runtime_error("Failed to spawn LoadLibrary thread");
 
+        // The thread returns what LoadLibrary returned, which fits because the game is a 32-bit program too.
+        // Looking it up in a list of the game's modules fails when the game loads another dll at the same time.
+        DWORD remoteModule = 0;
         WaitForSingleObject(injectionHandle, INFINITE);
+        GetExitCodeThread(injectionHandle, &remoteModule);
         CloseHandle(injectionHandle);
-
-        HMODULE remoteModule = GetRemoteModuleHandle(processID, "statsgate.dll");
         if (!remoteModule)
             throw std::runtime_error("Battlezone couldn't load statsgate.dll.\n\n"
                 "Download Statsgate again, and check that your antivirus isn't blocking it.");
@@ -187,14 +164,14 @@ int wmain(int argc, wchar_t** argv)
         const uintptr_t rva = reinterpret_cast<uintptr_t>(localRun) - reinterpret_cast<uintptr_t>(localModule);
         FreeLibrary(localModule);
 
-        auto remoteRun = reinterpret_cast<LPTHREAD_START_ROUTINE>(reinterpret_cast<uintptr_t>(remoteModule) + rva);
+        auto remoteRun = reinterpret_cast<LPTHREAD_START_ROUTINE>(remoteModule + rva);
 
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, L"statsgate-ready");
         HANDLE disabled = CreateEventW(nullptr, TRUE, FALSE, L"statsgate-disabled");
         if (!ready || !disabled)
             throw std::runtime_error("CreateEvent failed");
 
-        HANDLE runHandle = CreateRemoteThread(targetHandle, nullptr, 0, remoteRun, remoteModule, 0, nullptr);
+        HANDLE runHandle = CreateRemoteThread(targetHandle, nullptr, 0, remoteRun, reinterpret_cast<void*>(remoteModule), 0, nullptr);
         if (!runHandle)
             throw std::runtime_error("Failed to spawn run_freestanding thread");
 
