@@ -330,9 +330,6 @@ namespace statsgate
 
 	void stat_client::record_object_killed(Handle DeadObjectHandle, Handle KillersHandle)
 	{
-		auto* unit = stat_session.add_event_stream()->mutable_unit_destroyed();
-		unit->set_tick(GetLockstepTurn());
-
 		int killer_team = GetTeamNum(KillersHandle);
 		std::string killer_odf = get_odf(KillersHandle);
 		std::string victim_odf = get_odf(DeadObjectHandle);
@@ -343,6 +340,10 @@ namespace statsgate
 		// This filters out pod/crate pickups, flame mine impacts and other misc things we shouldn't be recording
 		if (killer_team == 0 && killer_odf.empty())
 			return;
+
+		// Only add the event once it has passed the filters, otherwise a blank one is left behind
+		auto* unit = stat_session.add_event_stream()->mutable_unit_destroyed();
+		unit->set_tick(GetLockstepTurn());
 
 		if (auto killer = is_player(KillersHandle))
 			unit->set_killer(*killer);
