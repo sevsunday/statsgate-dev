@@ -211,6 +211,14 @@ namespace statsgate
         // the map author calls this function, this might get fixed in a future beta build.
         // Update: disabled temporarily until we find a better solution
         // WantBotKillMessages();
+
+		// The launcher waits for one of these before it tells the player that the recorder is ready
+		const wchar_t* status = client_config.enable_recorder ? L"statsgate-ready" : L"statsgate-disabled";
+		if (HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, status))
+		{
+			SetEvent(event);
+			CloseHandle(event);
+		}
 	}
 
 	stat_client::~stat_client()
