@@ -147,7 +147,7 @@ Say 'OK' 'Battlezone is at the main menu'
 
 # --- 3. Load the recorder and watch the game ---
 $failures = @()
-$launcher = Start-Process "$bin\statslauncher.exe" -WorkingDirectory $bin -PassThru
+$launcher = Start-Process "$bin\statslauncher.exe" -ArgumentList '--quiet' -WorkingDirectory $bin -PassThru
 $seen = @{}
 $loaded = $false
 $end = (Get-Date).AddSeconds($WatchSeconds)
