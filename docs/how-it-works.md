@@ -131,6 +131,7 @@ python tojson.py path\to\2026-05-05-02-23-38
 - **The result box needs an answer.** The file isn't saved until you choose.
 - **It sees what your copy of the game sees.** It runs on the PC of the person recording, not on a central server.
 - **Updates can break it.** It depends on the game and Extra Utilities 2, so a change to either may need a new build.
+- **It only works on exact game versions.** Extra Utilities 2 1.6.6 supports 2.0.205.3, 2.0.206.9, 2.0.206.10, 2.0.207.0 and 2.0.208.0. On any other version, starting the recorder **crashes the game**. "2.0.208 or newer" in the README is wrong: 2.0.210.2 needs updated versions of both Extra Utilities 2 and the recorder.
 
 ## Other ways to run it
 
