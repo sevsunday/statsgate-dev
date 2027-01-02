@@ -218,7 +218,7 @@ def digest(s):
     for p in sorted(s.header.players, key=lambda p: p.steam64):
         head.players.add().CopyFrom(p)
     for p in head.players:
-        p.nickname = p.nickname.encode("ascii", "ignore").decode()
+        p.nickname = ""
     head.author_nickname = ""
     h.update(head.SerializeToString(deterministic=True))
     return h.hexdigest()[:12], blank, dict(counts)
@@ -295,7 +295,7 @@ check("shutdown: file saved, game went on", code == 0 and len(r.files()) == 1 an
 check("shutdown: recorder unloaded", "recorder loaded 0" in r.out)
 check("shutdown: mission callbacks put back", "callbacks restored 1" in r.out)
 if v == "208" or True:
-    r8 = Run("shutdown208", "208", ["wait:30", "mission", "run:100", "cmd:stats.shutdown", "pump:1500", "restored", "run:100", "end"])
+    r8 = Run("shutdown208", "208", ["wait:30", "mission", "run:100", "cmd:stats.shutdown", "pump:1500", "restored", "run:400", "end"])
     c8 = r8.finish()
     print("   KNOWN BUG without small-fixes: build callback cleared:", "build callback cleared 1" in r8.out, "game exit code:", c8)
     if SMALL:

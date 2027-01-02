@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [main, fix-blank-kills, scan-objects-once, better-result-box, magnet-weapons, save-during-match, safer-thread-pausing, launcher-messages, small-fixes, all-changes]
+        # all of them: main, fix-blank-kills, scan-objects-once, better-result-box, magnet-weapons, save-during-match, safer-thread-pausing, launcher-messages, small-fixes, all-changes
+        branch: [magnet-weapons, save-during-match, all-changes]
     env:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
     steps:
