@@ -1,0 +1,24 @@
+# TEST BENCH ONLY, not for VTrider. Uploads nothing.
+name: Thread pause test
+on:
+  push:
+    branches: [claude/project-thread-vnkcwt]
+    paths: ['bench/guard*', '.github/workflows/guard.yml']
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: tools }
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: new, ref: safer-thread-pausing }
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with: { path: old, ref: main }
+    - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      with: { arch: x86 }
+    - run: |
+        foreach ($v in 'old', 'new') { cl /nologo /std:c++latest /EHsc /MD /O2 "/I$v/statsrecorder" tools/bench/guard.cpp "$v/statsrecorder/thread_guard.cpp" "/Fo$v/" "/Fe:$v.exe" }
+        python tools/bench/guard.py ./old.exe ./new.exe
