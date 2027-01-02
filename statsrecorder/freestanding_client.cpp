@@ -1,7 +1,6 @@
 #include "statsgate.h"
 #include "crash_log.h"
 #include "stat_client.h"
-#include "thread_guard.h"
 
 #include <Windows.h>
 
@@ -26,12 +25,9 @@ extern "C" __declspec(dllexport) DWORD WINAPI run_freestanding(LPVOID hModule)
     
     running_freestanding.test_and_set(std::memory_order::relaxed);
 
-    std::unique_ptr<stat_client> client;
-    {
-        thread_guard g;
-
-        client = std::make_unique<stat_client>(stat_client::type::freestanding, &running_freestanding);
-    }
+    // This loads Extra Utilities 2 and reads files, so the game has to keep running here. The client
+    // suspends the game by itself for the short parts that change game data.
+    auto client = std::make_unique<stat_client>(stat_client::type::freestanding, &running_freestanding);
 
     while (running_freestanding.test(std::memory_order::acquire) == true)
     {
@@ -39,10 +35,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI run_freestanding(LPVOID hModule)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 
-    {
-        thread_guard g;
-        client.reset();
-    }
+    client.reset();
 
     FreeLibraryAndExitThread(static_cast<HMODULE>(hModule), 0);
 

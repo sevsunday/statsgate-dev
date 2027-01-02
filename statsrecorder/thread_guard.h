@@ -6,15 +6,14 @@
 #include <vector>
 
 // Suspends all threads of the current process except the current one
-// in the current scope
+// in the current scope. Keep that scope as small as possible: anything that waits for
+// another thread in there (loading a dll, most file and window functions) can hang the game.
 class thread_guard
 {
 public:
 	thread_guard();
-	thread_guard(thread_guard&) = delete;
-	thread_guard(thread_guard&& g) noexcept : suspended_threads(std::move(g.suspended_threads)) {}
-	thread_guard& operator=(thread_guard& g) = delete;
-	thread_guard& operator=(thread_guard&& g) noexcept { this->suspended_threads = std::move(g.suspended_threads); }
+	thread_guard(const thread_guard&) = delete;
+	thread_guard& operator=(const thread_guard&) = delete;
 	~thread_guard();
 
 private:

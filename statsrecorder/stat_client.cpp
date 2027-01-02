@@ -1,6 +1,7 @@
 #include "stat_client.h"
 
 #include "ScriptUtils.h"
+#include "thread_guard.h"
 #include "command.h"
 #include "crash_log.h"
 #include "dll_client.h"
@@ -187,8 +188,13 @@ namespace statsgate
 		: client_type(t), running_freestanding(running_freestanding), hooks(export_funcs, export2_funcs)
 	{
 		exu2::VerifyVersion();
+		// Functions are normally looked up the first time they are called, which can hang while other threads are suspended
+		__HrLoadAllImportsForDll("ExtraUtilities2.dll");
 		register_instance(this);
-		register_commands();
+		{
+			thread_guard guard; // the game could be using its console at the same time
+			register_commands();
+		}
 		register_config();
 
 		try
@@ -209,6 +215,8 @@ namespace statsgate
 
 	stat_client::~stat_client()
 	{
+		hooks.restore();
+		thread_guard guard;
 		exu2::IFace_DeleteItem("stats");
 	}
 
