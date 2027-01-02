@@ -10,10 +10,13 @@ namespace statsgate
 	public:
 		mission_hook(const MisnExport& hooks, const MisnExport2& hooks2);
 		~mission_hook();
+		mission_hook(const mission_hook&) = delete;
+		mission_hook& operator=(const mission_hook&) = delete;
 		const MisnExport& get_mission() const;
 		const MisnExport2& get_mission2() const;
 		void apply_hooks();
-		void remove_hooks();
+		void remove_hooks(); // after the game has already cleaned up the mission
+		void restore(); // puts the mission's own callbacks back while it is still running
 		void update(); // this will be running on a separate thread from the game
 
 	private:
