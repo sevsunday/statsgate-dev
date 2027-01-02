@@ -12,6 +12,7 @@ target_sources(statsgate PRIVATE
     dllmain.cpp
     freestanding_client.cpp
     lua_client.cpp
+    result_box.cpp
     mission_hook.cpp
     stat_client.cpp
     statsgate.cpp
