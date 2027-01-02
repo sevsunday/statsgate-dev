@@ -14,8 +14,6 @@ namespace statsgate
 			return startup_result::failed_existing_client;
 
 		client = std::make_unique<stat_client>(stat_client::type::hosted_dll, nullptr);
-		client->start_hosted();
-
-        return startup_result::success;
+		return client->start_hosted();
 	}
 }

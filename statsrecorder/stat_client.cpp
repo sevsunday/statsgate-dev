@@ -809,6 +809,11 @@ namespace statsgate
 			}
 
 			PrintConsoleMessage("Shutting down");
+
+			// Extra Utilities 2 stays loaded if another mod uses it, don't let it call us after we are gone
+			if (!game_has_build_callbacks())
+				exu2::SetBuildEventCallback(nullptr);
+
 			running_freestanding->clear(std::memory_order::release);
 		});
 
