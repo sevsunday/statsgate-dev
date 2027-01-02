@@ -9,7 +9,10 @@
 #include <glaze/toml.hpp>
 
 #include <cstring>
+#include <map>
 #include <optional>
+#include <string>
+#include <tuple>
 #include <unordered_set>
 
 namespace statsgate
@@ -80,6 +83,7 @@ namespace statsgate
 		void record_damage(const int curWorld, Handle h, const char* pContext, const DAMAGE& dmg);
 		void record_build_event(int curWorld, exu2::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* buildItemOdf, Handle buildItem);
 		void record_game_build_event(int curWorld, ::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* item, Handle buildItem);
+		void record_magnet_force(MagnetTarget type, Handle pusher, Handle owner, int team, const char* magnet_odf, Handle target, int target_team, const std::string& target_odf);
 		void record_resource_state(UpdateTick* tick);
         void record_pool_planted(Handle h);
 
@@ -101,6 +105,10 @@ namespace statsgate
 		static PreSnipeReturnCodes PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
 		static void BulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 		static void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE& dmg);
+
+		// MisnExport2 magnet callbacks, 2.0.207 and up
+		static PreMagnetPushReturnCodes MagnetPush(const int curWorld, Handle pusherHandle, Handle targetHandle, Handle shooterHandle, int pusherTeam, const char* pPusherODF, Vector& deltaVel);
+		static PreMagnetPushReturnCodes MagnetPushOrdnance(const int curWorld, Handle pusherHandle, Handle pusherShooter, Handle ordnanceShooter, int ordnanceTeam, const char* pPusherODF, const char* pOrdnanceODF, Vector& deltaVel);
 
 		// MisnExport2 build callbacks, 2.0.210 and up
 		static PreBuildReturnCodes BuildQueue(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource);
@@ -145,6 +153,9 @@ namespace statsgate
 
 		std::unordered_map<uint64_t, PlayerInfo> player_list; // list of players that appeared in the session
 		std::vector<Handle> current_tick_handles;
+		// The last turn each weapon and target pair was pushed, used to group pushes into one event
+		using MagnetGroup = std::tuple<MagnetTarget, Handle, Handle, std::string, Handle, std::string>;
+		std::map<MagnetGroup, long> magnet_groups;
 		std::unordered_set<Handle> open_constructor_builds; // constructors with a queued building that hasn't finished
 
 		// Helper functions

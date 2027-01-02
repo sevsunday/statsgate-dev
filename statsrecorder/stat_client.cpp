@@ -48,6 +48,8 @@ namespace statsgate
 		.m_pPostBulletInitCallback = stat_client::BulletInit,
 		.m_pPreDamageCallback = stat_client::PreDamage,
 		.m_pPostPickupPowerupCallback = stat_client::PickupPowerup,
+		.m_pPreMagnetPushCallback = stat_client::MagnetPush,
+		.m_pPreMagnetPushOrdnanceCallback = stat_client::MagnetPushOrdnance,
 		.m_pPreBuildQueueCallback = stat_client::BuildQueue,
 		.m_pPostBuildFinishCallback = stat_client::BuildFinish,
 		.m_pPostBuildCancelCallback = stat_client::BuildCancel,
@@ -119,6 +121,32 @@ namespace statsgate
 		client()->record_damage(curWorld, h, pContext, dmg);
 		if (auto* cb = client()->hooks.get_mission2().m_pPreDamageCallback)
 			cb(curWorld, h, pContext, dmg);
+	}
+
+	PreMagnetPushReturnCodes stat_client::MagnetPush(const int curWorld, Handle pusherHandle, Handle targetHandle, Handle shooterHandle, int pusherTeam, const char* pPusherODF, Vector& deltaVel)
+	{
+		PreMagnetPushReturnCodes result = PREMAGNETPUSH_ALLOW;
+		if (auto* cb = client()->hooks.get_mission2().m_pPreMagnetPushCallback)
+			result = cb(curWorld, pusherHandle, targetHandle, shooterHandle, pusherTeam, pPusherODF, deltaVel);
+		if (curWorld == 0 && result != PREMAGNETPUSH_DENY)
+			client()->record_magnet_force(MAGNET_TARGET_GAME_OBJECT, pusherHandle, shooterHandle, pusherTeam, pPusherODF,
+				targetHandle, GetTeamNum(targetHandle), client()->get_odf(targetHandle));
+		return result;
+	}
+
+	PreMagnetPushReturnCodes stat_client::MagnetPushOrdnance(const int curWorld, Handle pusherHandle, Handle pusherShooter, Handle ordnanceShooter, int ordnanceTeam, const char* pPusherODF, const char* pOrdnanceODF, Vector& deltaVel)
+	{
+		PreMagnetPushReturnCodes result = PREMAGNETPUSH_ALLOW;
+		if (auto* cb = client()->hooks.get_mission2().m_pPreMagnetPushOrdnanceCallback)
+			result = cb(curWorld, pusherHandle, pusherShooter, ordnanceShooter, ordnanceTeam, pPusherODF, pOrdnanceODF, deltaVel);
+		if (curWorld == 0 && result != PREMAGNETPUSH_DENY)
+		{
+			// Mines have their own handle, Sonic Wave only has its shooter
+			const int team = GetTeamNum(pusherHandle ? pusherHandle : pusherShooter);
+			client()->record_magnet_force(MAGNET_TARGET_ORDNANCE, pusherHandle, pusherShooter, team, pPusherODF,
+				ordnanceShooter, ordnanceTeam, pOrdnanceODF ? pOrdnanceODF : "");
+		}
+		return result;
 	}
 
 	PreBuildReturnCodes stat_client::BuildQueue(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource)
@@ -495,6 +523,34 @@ namespace statsgate
 		record_build_event(curWorld, producer_type, producer, producerTeam, event, odf.c_str(), buildItem);
 	}
 
+	void stat_client::record_magnet_force(MagnetTarget type, Handle pusher, Handle owner, int team, const char* magnet_odf, Handle target, int target_team, const std::string& target_odf)
+	{
+		if (!recording)
+			return;
+
+		// The game calls this every turn for everything being pushed, so a new event
+		// is only written once the same pair has been quiet for a second
+		constexpr long QUIET_TURNS = 20;
+		const std::string weapon = magnet_odf ? magnet_odf : "";
+		const long turn = GetLockstepTurn();
+		auto [group, is_new] = magnet_groups.try_emplace({ type, pusher, owner, weapon, target, target_odf }, turn);
+		const bool was_quiet = turn - group->second > QUIET_TURNS;
+		group->second = turn;
+		if (!is_new && !was_quiet)
+			return;
+
+		auto* magnet = stat_session.add_event_stream()->mutable_magnet_force();
+		magnet->set_tick(turn);
+		if (auto player = is_player(owner))
+			magnet->set_magnet_owner(*player);
+		magnet->set_magnet_team(team);
+		magnet->set_magnet_odf(weapon);
+		magnet->set_magnet_target(type);
+		magnet->set_magnet_handle(pusher);
+		magnet->set_target_team(target_team);
+		magnet->set_target_odf(target_odf);
+	}
+
 	void stat_client::record_resource_state(UpdateTick* tick)
 	{
 		auto* team1 = tick->mutable_team1_resources();
@@ -531,28 +587,6 @@ namespace statsgate
         message_pos->set_z(pos.z);
         *plant->mutable_orientation() = get_obj_orientation(h);
     }
-	
-	//struct MagnetForceInfo
-	//{
-	//	Handle magnetHandle; // ONLY defined for type MINE
-	//	Handle magnetOwner;
-	//	int magnetTeam;
-	//	const char* magnetOdf;
-
-	//	MagnetTarget targetType;
-	//	union
-	//	{
-	//		Handle targetHandle; // MagnetTarget::GAME_OBJECT
-	//		uintptr_t targetOrdnance; // MagnetTarget::ORDNANCE - Use this to differentiate between different events on the same ordnance
-	//	};
-	//	int targetTeam;
-	//	const char* targetOdf;
-	//};
-
-	//void cb(exu2::MagnetType type, const exu2::MagnetForceInfo* info)
-	//{
-	//	exu2::PrintConsoleMessage("{} {} {} {} {} {} {} {} {} {}", GetCurWorld(), type, info->magnetHandle, info->magnetOwner, info->magnetTeam, info->magnetOdf, info->targetType, info->targetHandle, info->targetTeam, info->targetOdf);
-	//}
 
 	void stat_client::first_tick()
 	{
@@ -561,9 +595,9 @@ namespace statsgate
 		exu2::PrintConsoleMessage("Started stat session {}", session_identifier);
 
 		open_constructor_builds.clear();
+		magnet_groups.clear();
 		if (!game_has_build_callbacks())
 			exu2::SetBuildEventCallback(stat_client::BuildEvent);
-		// exu2::SetMagnetForceCallback(cb);
 
 		StatHeader header;
 		header.set_map(GetMissionFilename());

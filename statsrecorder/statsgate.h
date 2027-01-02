@@ -16,6 +16,12 @@ namespace statsgate
 		return exu2::GetGameMinorVersion() >= 210;
 	}
 
+	// From 2.0.207 the game reports magnet pushes through MisnExport2
+	inline bool game_has_magnet_callbacks()
+	{
+		return exu2::GetGameMinorVersion() >= 207;
+	}
+
 	bool check_singleton();
 
 	class stat_exception : public std::runtime_error 
