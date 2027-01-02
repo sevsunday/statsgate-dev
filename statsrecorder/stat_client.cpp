@@ -4,6 +4,8 @@
 #include "command.h"
 #include "crash_log.h"
 #include "dll_client.h"
+#include "session_file.h"
+#include "text.h"
 
 #include <ExtraUtils.h>
 #include <glm/glm.hpp>
@@ -12,8 +14,6 @@
 #include <google/protobuf/stubs/common.h>
 #include <google/protobuf/util/time_util.h>
 #include <google/protobuf/util/json_util.h>
-#include <google/protobuf/io/gzip_stream.h>
-#include <google/protobuf/io/zero_copy_stream_impl.h>
 
 #include <Windows.h>
 
@@ -28,7 +28,6 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 
 //#define TRACY_ENABLE
 //#define TRACY_ON_DEMAND
@@ -78,7 +77,11 @@ namespace statsgate
 
 	void stat_client::PostRun()
 	{
-		client()->last_tick();
+		if (client()->recording)
+		{
+			client()->save_checkpoint(); // everything is on disk before the result box opens
+			client()->last_tick();
+		}
 		client()->hooks.get_mission().PostRun();
 	}
 
@@ -222,6 +225,7 @@ namespace statsgate
 		if (client_config.enable_recorder == false)
 			return;
 
+		recover_partials();
 		hooks.update();
 	}
 
@@ -234,6 +238,7 @@ namespace statsgate
 		if (client_config.enable_recorder == false)
 			return startup_result::failed_user_disabled;
 
+		recover_partials();
 		hooks.apply_hooks();
 
         return startup_result::success;
@@ -276,7 +281,7 @@ namespace statsgate
 				PlayerInfo info;
 				info.set_steam64(steamid);
 				info.set_teamnum(teamnum);
-				info.set_nickname(GetPlayerName(GetPlayerHandle(teamnum)));
+				info.set_nickname(clean_text(GetPlayerName(GetPlayerHandle(teamnum))));
 				player_list.emplace(steamid, info);
 			}
 
@@ -305,6 +310,9 @@ namespace statsgate
 		record_resource_state(tick);
 
 		stat_session.mutable_header()->set_last_tick(cur_turn);
+
+		if (std::chrono::steady_clock::now() - last_checkpoint >= CHECKPOINT_INTERVAL)
+			save_checkpoint();
 	}
 
 	void stat_client::record_object_killed(Handle DeadObjectHandle, Handle KillersHandle)
@@ -351,7 +359,7 @@ namespace statsgate
 		if (shooter)
 			hit->set_shooter(*shooter);
 
-		hit->set_ordnance_odf(pOrdnanceODF);
+		hit->set_ordnance_odf(clean_text(pOrdnanceODF));
 
 		if (victim)
 			hit->set_victim(*victim);
@@ -412,7 +420,7 @@ namespace statsgate
 		auto* init = stat_session.add_event_stream()->mutable_bullet_init();
 		init->set_tick(GetLockstepTurn());
 		init->set_shooter(s64_from_h(shooterHandle));
-		init->set_ordnance_odf(pOrdnanceODF);
+		init->set_ordnance_odf(clean_text(pOrdnanceODF));
 	}
 
 	void stat_client::record_damage(const int curWorld, Handle h, const char* pContext, const DAMAGE& dmg)
@@ -448,7 +456,7 @@ namespace statsgate
         damage->set_victim_handle(h);
 
 		if (pContext) // pContext can be null if the damage is water and some other weird stuff
-			damage->set_ordnance_odf(pContext);
+			damage->set_ordnance_odf(clean_text(pContext));
 		damage->set_amount(dmg.value);
 	}
 
@@ -472,7 +480,7 @@ namespace statsgate
 		build_event->set_type(translate_enum<statsgate::BuildEventType>(event));
 		build_event->set_producer(translate_enum<statsgate::ProducerType>(producerType));
 		build_event->set_teamnum(producerTeam);
-		build_event->set_build_odf(buildItemOdf);
+		build_event->set_build_odf(clean_text(buildItemOdf));
 		if (IsAround(buildItem))
 		{
 			statsgate::Vec3 message_pos;
@@ -533,7 +541,7 @@ namespace statsgate
 		// The game calls this every turn for everything being pushed, so a new event
 		// is only written once the same pair has been quiet for a second
 		constexpr long QUIET_TURNS = 20;
-		const std::string weapon = magnet_odf ? magnet_odf : "";
+		const std::string weapon = clean_text(magnet_odf);
 		const long turn = GetLockstepTurn();
 		auto [group, is_new] = magnet_groups.try_emplace({ type, pusher, owner, weapon, target, target_odf }, turn);
 		const bool was_quiet = turn - group->second > QUIET_TURNS;
@@ -550,7 +558,7 @@ namespace statsgate
 		magnet->set_magnet_target(type);
 		magnet->set_magnet_handle(pusher);
 		magnet->set_target_team(target_team);
-		magnet->set_target_odf(target_odf);
+		magnet->set_target_odf(clean_text(target_odf.c_str()));
 	}
 
 	void stat_client::record_resource_state(UpdateTick* tick)
@@ -595,6 +603,8 @@ namespace statsgate
 		auto now = std::chrono::system_clock::now();
 		session_identifier = std::format("{:%Y-%m-%d-%H-%M-%S}", std::chrono::floor<std::chrono::seconds>(now));
 		exu2::PrintConsoleMessage("Started stat session {}", session_identifier);
+		if (recovered_count > 0)
+			exu2::PrintConsoleMessage("Recovered {} unfinished recording(s), see the recovered folder", std::exchange(recovered_count, 0));
 
 		open_constructor_builds.clear();
 		magnet_groups.clear();
@@ -602,11 +612,11 @@ namespace statsgate
 			exu2::SetBuildEventCallback(stat_client::BuildEvent);
 
 		StatHeader header;
-		header.set_map(GetMissionFilename());
+		header.set_map(clean_text(GetMissionFilename()));
 		*header.mutable_start_time() = google::protobuf::util::TimeUtil::GetCurrentTime();
 		header.set_tick_rate(exu2::GetTPS());
 
-		header.set_active_config_mod(exu2::GetActiveConfigMod());
+		header.set_active_config_mod(clean_text(exu2::GetActiveConfigMod()));
 
 		header.set_terrain_min_x(GetTerrainMinX());
 		header.set_terrain_max_x(GetTerrainMaxX());
@@ -660,6 +670,81 @@ namespace statsgate
 		}
 
 		*stat_session.mutable_header() = header;
+
+		checkpoint_events = 0;
+		checkpoint_players.clear();
+		last_checkpoint = std::chrono::steady_clock::now();
+	}
+
+	void stat_client::save_checkpoint()
+	{
+		last_checkpoint = std::chrono::steady_clock::now();
+
+		ClientStatSession piece;
+		auto* header = piece.mutable_header();
+		*header = stat_session.header();
+		header->set_author_nickname(clean_text(GetPlayerName(GetPlayerHandle())));
+		header->set_author_steam64(exu2::GetSteam64());
+
+		// Merging pieces adds up their lists, so each player and event can only be in one piece
+		for (const auto& [steamid, player] : player_list)
+		{
+			if (!checkpoint_players.contains(steamid))
+				*header->add_players() = player;
+		}
+		for (int i = checkpoint_events; i < stat_session.event_stream_size(); i++)
+			*piece.add_event_stream() = stat_session.event_stream(i);
+
+		std::error_code error;
+		std::filesystem::create_directories(partial_folder, error);
+		if (!session_file::append_piece(partial_path(), piece))
+		{
+			exu2::PrintConsoleMessage("[statsgate] WARNING: couldn't save the match so far, trying again in a minute");
+			return;
+		}
+
+		checkpoint_events = stat_session.event_stream_size();
+		for (const auto& player : header->players())
+			checkpoint_players.insert(player.steam64());
+	}
+
+	std::filesystem::path stat_client::partial_path() const
+	{
+		return partial_folder / std::format("{}.partial", session_identifier);
+	}
+
+	void stat_client::recover_partials()
+	{
+		if (std::exchange(checked_partials, true))
+			return;
+
+		try
+		{
+			std::filesystem::path output = to_wide(client_config.output_directory);
+			if (!std::filesystem::exists(output))
+				output = mod_folder / "stats";
+			recovered_count = session_file::recover(partial_folder, output);
+		}
+		catch (const std::exception&)
+		{
+			// Never let an old file stop the recorder, it is tried again next time
+		}
+	}
+
+	bool stat_client::save_recording()
+	{
+		const std::string name = std::format("{}.binpb.gz", session_identifier);
+		if (session_file::write(std::filesystem::path(to_wide(client_config.output_directory)) / name, stat_session))
+			return true;
+
+		// The chosen folder can be read only or on a full or disconnected drive
+		std::error_code error;
+		std::filesystem::create_directories(mod_folder / "stats", error);
+		if (!session_file::write(mod_folder / "stats" / name, stat_session))
+			return false;
+
+		exu2::PrintConsoleMessage("[statsgate] WARNING: couldn't save to {}, used the default folder instead", client_config.output_directory);
+		return true;
 	}
 
 	void stat_client::poll_tick()
@@ -717,7 +802,7 @@ namespace statsgate
 		header->set_game_outcome(outcome);
 
 		// These need to be in the last tick because it can sometimes be undefined if the host is recording stats in the first tick
-		header->set_author_nickname(GetPlayerName(GetPlayerHandle()));
+		header->set_author_nickname(clean_text(GetPlayerName(GetPlayerHandle())));
 		header->set_author_steam64(exu2::GetSteam64());
 
 		for (const auto& [_, player] : player_list)
@@ -726,35 +811,33 @@ namespace statsgate
 			*recorded_player = player;
 		}
 
-        if (!std::filesystem::exists(client_config.output_directory))
+        if (!std::filesystem::exists(to_wide(client_config.output_directory)))
         {
             exu2::PrintConsoleMessage("WARNING: stat output directory does not exist, falling back to default. "
                                       "Double check your config file and consider deleting it to restore defaults.");
             client_config = default_config;
         }
 
-		std::ofstream file = std::ofstream(std::filesystem::path(client_config.output_directory) / std::format("{}.binpb.gz", session_identifier), std::ios::binary);
-		google::protobuf::io::OstreamOutputStream output_stream(&file);
-
-		google::protobuf::io::GzipOutputStream::Options options;
-		options.format = google::protobuf::io::GzipOutputStream::GZIP;
-		options.compression_level = 9;
-
-		google::protobuf::io::GzipOutputStream gzip_stream(&output_stream, options);
-
-		// This will cause a stutter in debug mode but it's still working
-		if (stat_session.SerializeToZeroCopyStream(&gzip_stream))
+		if (save_recording())
 		{
 			exu2::PrintConsoleMessage("Finalized stat session {}.binpb.gz", session_identifier);
+			std::error_code error;
+			std::filesystem::remove(partial_path(), error);
 		}
 		else
 		{
+			// The partial file is kept, so the match is recovered the next time the recorder starts.
+			// It was written before the player picked a result, so add that.
+			ClientStatSession result;
+			result.mutable_header()->set_game_outcome(outcome);
+			session_file::append_piece(partial_path(), result);
+
 			exu2::PrintConsoleMessage("Failed to finalize stat session {}", session_identifier);
+			const std::wstring message = std::format(L"The recording couldn't be saved. Check that the drive isn't full and that this folder "
+				L"can be written to:\n\n{}\n\nstatsgate will try again the next time you start it.", to_wide(client_config.output_directory));
+			MessageBoxW(FindWindowW(L"BZCC Main Window", nullptr), message.c_str(), L"statsgate", MB_ICONERROR);
 		}
 
-		// Note need to call flush here NOT close, otherwise it won't write the data to disk idk why
-		gzip_stream.Flush();
-		file.flush();
 		stat_session.Clear();
 		player_list.clear(); // clear it for the next game
 		session_identifier.clear();
@@ -805,6 +888,7 @@ namespace statsgate
 			if (recording)
 			{
 				stat_session.mutable_header()->set_shutdown_requested(true);
+				save_checkpoint();
 				last_tick();
 			}
 
@@ -893,7 +977,7 @@ namespace statsgate
 	{
 		char odf[ODF_MAX_LEN];
 		GetObjInfo(h, Get_ODF, odf);
-		return std::string(odf);
+		return clean_text(odf);
 	}
 
 	std::optional<uint64_t> stat_client::is_player(Handle h)
