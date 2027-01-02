@@ -434,19 +434,21 @@ namespace statsgate
 
 	void stat_client::record_resource_state(UpdateTick* tick)
 	{
+		const auto [team1_pools, team2_pools] = count_pools();
+
 		auto* team1 = tick->mutable_team1_resources();
 		team1->set_current_scrap(GetScrap(1));
 		team1->set_max_scrap(GetMaxScrap(1));
-		team1->set_scrap_status(get_scrap_status(1));
-		team1->set_pool_count(get_pool_count(1));
-		team1->set_upgrade_count(get_upgrade_count(1));
+		team1->set_scrap_status(get_scrap_status(1, team1_pools));
+		team1->set_pool_count(team1_pools.total);
+		team1->set_upgrade_count(team1_pools.upgraded);
 
 		auto* team2 = tick->mutable_team2_resources();
 		team2->set_current_scrap(GetScrap(6));
 		team2->set_max_scrap(GetMaxScrap(6));
-		team2->set_scrap_status(get_scrap_status(6));
-		team2->set_pool_count(get_pool_count(6));
-		team2->set_upgrade_count(get_upgrade_count(6));
+		team2->set_scrap_status(get_scrap_status(6, team2_pools));
+		team2->set_pool_count(team2_pools.total);
+		team2->set_upgrade_count(team2_pools.upgraded);
 	}
 
     void stat_client::record_pool_planted(Handle h)
@@ -781,56 +783,43 @@ namespace statsgate
 		return maybe_s64;
 	}
 
-	uint32_t stat_client::get_pool_count(int teamnum)
+	std::pair<stat_client::pool_counts, stat_client::pool_counts> stat_client::count_pools()
 	{
-		uint32_t count = 0;
+		pool_counts team1, team2;
 		for (Handle h : current_tick_handles)
 		{
-			if (GetTeamNum(h) != teamnum)
+			const int teamnum = GetTeamNum(h);
+			if (teamnum != 1 && teamnum != 6)
 				continue;
 
-			if (get_gameobj_class(h) == "CLASS_EXTRACTOR")
-				count++;
-		}
-
-		return count;
-	}
-
-	uint32_t stat_client::get_upgrade_count(int teamnum)
-	{
-		uint32_t count = 0;
-		for (Handle h : current_tick_handles)
-		{
-			if (GetTeamNum(h) != teamnum)
+			if (get_gameobj_class(h) != "CLASS_EXTRACTOR")
 				continue;
+
+			auto& pools = teamnum == 1 ? team1 : team2;
+			pools.total++;
 
 			// There's probably a better way to detect an upgrade but the stock and hadean upgrades don't share the same
 			// virtual classes so this is the only way I can think of. There might be a config in the future to set this to a custom
 			// value for mods outside of stock and VSR.
-			if (get_gameobj_class(h) == "CLASS_EXTRACTOR")
-			{
-				if (auto result = exu2::GetODFFloat(get_odf(h), "ExtractorClass", "scrapDelay"); result.has_value())
-					if (result == 0.5f)
-						count++;
-			}
+			if (auto result = exu2::GetODFFloat(get_odf(h), "ExtractorClass", "scrapDelay"); result.has_value())
+				if (result == 0.5f)
+					pools.upgraded++;
 		}
-		return count;
+		return { team1, team2 };
 	}
 
-	ScrapStatus stat_client::get_scrap_status(int teamnum)
+	ScrapStatus stat_client::get_scrap_status(int teamnum, const pool_counts& pools)
 	{
-		uint32_t pool_count = get_pool_count(teamnum);
-		uint32_t upg_count = get_upgrade_count(teamnum);
 		uint32_t current_scrap = GetScrap(teamnum);
 
 		// Hardcoded for stock/VSR like upg detection for now
 		constexpr uint32_t pool_scrap_hold = 20;
 
-		if (current_scrap < upg_count * pool_scrap_hold)
+		if (current_scrap < pools.upgraded * pool_scrap_hold)
 		{
 			return SCRAP_STATUS_RED;
 		}
-		else if (current_scrap < pool_count * pool_scrap_hold)
+		else if (current_scrap < pools.total * pool_scrap_hold)
 		{
 			return SCRAP_STATUS_YELLOW;
 		}
