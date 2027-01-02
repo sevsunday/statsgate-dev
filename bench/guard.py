@@ -9,7 +9,7 @@ def one(job):
         t = time.time()
         p = subprocess.Popen([exe, mode, tag])
         try:
-            p.wait(40)
+            p.wait(25)
             return exe, mode, f"finished in {time.time() - t:.0f} s"
         except subprocess.TimeoutExpired:
             a = struct.unpack("ii", m[:8]); time.sleep(3); b = struct.unpack("ii", m[:8])
@@ -17,7 +17,7 @@ def one(job):
             return exe, mode, f"{'HUNG' if a == b else 'slow'} at round {b[0]} step {b[1]}"
 
 if __name__ == "__main__":
-    jobs = [(e, mode, n) for e in sys.argv[1:] for mode in ("plain", "alloc") for n in range(4)]
-    with ThreadPoolExecutor(2) as pool:
+    jobs = [(e, mode, n) for e in sys.argv[1:] for mode in ("plain", "alloc") for n in range(5)]
+    with ThreadPoolExecutor(1) as pool:
         for r in pool.map(one, jobs):
             print("GUARD", *r, flush=True)

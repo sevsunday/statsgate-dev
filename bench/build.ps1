@@ -1,4 +1,4 @@
-# TEST BENCH ONLY. Builds the fake game, the fake Extra Utilities 2 and the stress test.
+# TEST BENCH ONLY. Builds the fake game and the fake Extra Utilities 2.
 param([string]$src, [string]$ref)
 $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
 $b = $PSScriptRoot
@@ -15,7 +15,6 @@ foreach ($v in @(@(210, 2), @(208, 0), @(211, 1))) {
 $version = [regex]::Match((Get-Content "$src/include/ExtraUtils.h" -Raw), 'HEADER_VERSION = "([\d.]+)"').Groups[1].Value
 "#define BENCH_EXU_VERSION `"$version`"" | Set-Content gen/exu_version.h
 cl /nologo /std:c++latest /EHsc /MD /O2 /utf-8 /LD "/I$ref/include" /Igen "/Foexu/" "$b/fakeexu.cpp" user32.lib advapi32.lib "$ref/lib/battlezone2.lib" /link /OUT:exu/ExtraUtilities2.dll /IMPLIB:exu/x.lib
-cl /nologo /std:c++latest /EHsc /MD /O2 "/I$src/statsrecorder" "/I$src/include" "$b/guard.cpp" "$src/statsrecorder/thread_guard.cpp" /Fe:guard.exe
 "Needed by the recorder but not in the fakes:"
 $need = (dumpbin /nologo /imports:battlezone2.exe "$src/build/x86-release/bin/statsgate.dll") + (dumpbin /nologo /imports:ExtraUtilities2.dll "$src/build/x86-release/bin/statsgate.dll") | Select-String '\?\w+@\S+' | ForEach-Object { $_.Matches[0].Value }
 $have = (dumpbin /nologo /exports game210/battlezone2.exe) + (dumpbin /nologo /exports exu/ExtraUtilities2.dll) | Select-String '\?\w+@\S+' | ForEach-Object { $_.Matches[0].Value }

@@ -164,7 +164,7 @@ int wmain(int argc, wchar_t** argv)
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
     HWND w = CreateWindowW(wc.lpszClassName, L"Fake Battlezone", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 50, 50, 800, 600, 0, 0, wc.hInstance, 0);
-    for (int i = 0; i < 4; i++) std::thread(noise, i).detach();
+    if (GetEnvironmentVariableW(L"BENCH_NOISE", nullptr, 0)) for (int i = 0; i < 4; i++) std::thread(noise, i).detach();
 
     for (int a = 1; a < argc; a++)
     {

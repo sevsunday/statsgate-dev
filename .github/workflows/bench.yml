@@ -4,7 +4,7 @@ name: Test bench
 on:
   push:
     branches: [claude/project-thread-vnkcwt]
-    paths: ['bench/**', '.github/workflows/bench.yml']
+    paths: ['bench/drive.py', 'bench/build.ps1', 'bench/fake*', '.github/workflows/bench.yml']
 
 permissions:
   contents: read
