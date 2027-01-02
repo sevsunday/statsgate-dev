@@ -1,4 +1,5 @@
 #include "stat_client.h"
+#include "result_box.h"
 
 #include "ScriptUtils.h"
 #include "thread_guard.h"
@@ -17,10 +18,6 @@
 #include <google/protobuf/util/json_util.h>
 
 #include <Windows.h>
-
-#define CONST const // FK OFF MICROSOFT
-#include <commctrl.h>
-#undef CONST
 
 #ifdef GetCurrentTime
 #undef GetCurrentTime // this interferes with protobuf
@@ -773,14 +770,6 @@ namespace statsgate
 
 	void stat_client::last_tick()
 	{
-		HWND hwnd = FindWindowW(L"BZCC Main Window", nullptr);
-
-		TASKDIALOG_BUTTON buttons[4];
-		buttons[0] = { .nButtonID = OUTCOME_TEAM1_WIN, .pszButtonText = L"Team 1 Win" };
-		buttons[1] = { .nButtonID = OUTCOME_TEAM2_WIN, .pszButtonText = L"Team 2 Win" };
-		buttons[2] = { .nButtonID = OUTCOME_DRAW, .pszButtonText = L"Draw"};
-		buttons[3] = { .nButtonID = OUTCOME_GAME_CANCELLED, .pszButtonText = L"Game Cancelled"};
-
 		// This doesn't account for multiple commanders in one game and I don't really care about that edge case
 		std::string cmdr_t1, cmdr_t2;
 		for (const auto& [_, player] : player_list)
@@ -792,26 +781,13 @@ namespace statsgate
 				cmdr_t2 = player.nickname();
 		}
 
-		std::wstring team_overview = std::format(L"Team 1 Cmdr: {} - Team 2 Cmdr: {}",
-			std::wstring(cmdr_t1.begin(), cmdr_t1.end()),
-			std::wstring(cmdr_t2.begin(), cmdr_t2.end())
-		);
-
-		TASKDIALOGCONFIG cfg{};
-		cfg.cbSize = sizeof(TASKDIALOGCONFIG);
-		cfg.hwndParent = hwnd;
-		cfg.pszWindowTitle = L"statsgate";
-		cfg.cButtons = 4;
-		cfg.pButtons = buttons;
-		cfg.pszMainInstruction = L"Please select the outcome of the game";
-		cfg.pszContent = team_overview.c_str();
-		cfg.nDefaultButton = 0;
-
-		Outcome outcome = OUTCOME_UNSPECIFIED;
-		TaskDialogIndirect(&cfg, reinterpret_cast<int*>(&outcome), nullptr, nullptr);
-		// Todo: directx fullscreen stuff these functions dont work to fix black screen after prompt
-		// InvalidateRect(hwnd, nullptr, true);
-		// UpdateWindow(hwnd);
+		const auto& recorded = stat_session.header();
+		const Outcome outcome = ask_outcome({
+			.map = recorded.map(),
+			.seconds = recorded.tick_rate() ? recorded.last_tick() / recorded.tick_rate() : 0,
+			.team1_commander = cmdr_t1,
+			.team2_commander = cmdr_t2
+		});
 
 		auto* header = stat_session.mutable_header();
 
