@@ -2,6 +2,7 @@
 
 #include "ScriptUtils.h"
 #include "command.h"
+#include "crash_log.h"
 #include "dll_client.h"
 
 #include <ExtraUtils.h>
@@ -65,6 +66,7 @@ namespace statsgate
 	{
 		{
 			//ZoneScopedN("stat_client::Update")
+			crash_log log;
 			client()->poll_tick();
 			client()->record_update();
 		}

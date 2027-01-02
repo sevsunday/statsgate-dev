@@ -1,4 +1,5 @@
 #include "statsgate.h"
+#include "crash_log.h"
 #include "stat_client.h"
 #include "thread_guard.h"
 
@@ -14,6 +15,9 @@ std::atomic_flag running_freestanding;
 
 extern "C" __declspec(dllexport) DWORD WINAPI run_freestanding(LPVOID hModule)
 {
+    // FreeLibraryAndExitThread never returns, so this stays active for the whole thread
+    crash_log log;
+
     if (!check_singleton())
     {
 		FreeLibraryAndExitThread(static_cast<HMODULE>(hModule), 0);

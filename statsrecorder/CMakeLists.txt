@@ -8,6 +8,7 @@ target_include_directories(statsgate PRIVATE ${CMAKE_SOURCE_DIR}/include)
 
 target_sources(statsgate PRIVATE
     command.cpp
+    crash_log.cpp
     dll_client.cpp
     dllmain.cpp
     freestanding_client.cpp
