@@ -17,6 +17,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
 
 namespace statsgate
 {
@@ -175,6 +176,12 @@ namespace statsgate
 		std::map<MagnetGroup, long> magnet_groups;
 		std::unordered_set<Handle> open_constructor_builds; // constructors with a queued building that hasn't finished
 
+		struct pool_counts
+		{
+			uint32_t total = 0; // including upgraded ones
+			uint32_t upgraded = 0;
+		};
+
 		// Helper functions
 		static void register_instance(stat_client* self);
 		void register_commands();
@@ -183,9 +190,8 @@ namespace statsgate
 		uint64_t s64_from_h(Handle h);
 		std::string get_odf(Handle h);
 		std::optional<uint64_t> is_player(Handle h);
-		uint32_t get_pool_count(int teamnum);
-		uint32_t get_upgrade_count(int teamnum);
-		ScrapStatus get_scrap_status(int teamnum);
+		std::pair<pool_counts, pool_counts> count_pools(); // team 1 and team 2
+		ScrapStatus get_scrap_status(int teamnum, const pool_counts& pools);
 		std::string get_gameobj_class(Handle h);
         statsgate::Quat get_obj_orientation(Handle h);
 	};
