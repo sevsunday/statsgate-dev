@@ -109,6 +109,24 @@ enum PreCollisionReturnCodes
 	PRECOLLISION_ALLOW = 1, // Allow the collision physical bounce and spin
 };
 
+// Return codes from the PreBuildQueue DLL callback
+enum PreBuildReturnCodes
+{
+	PREBUILD_DENY = 0, // Deny the construction/upgrade/deployment
+	PREBUILD_ALLOW = 1 // Allow the construction/upgrade/deployment
+};
+
+// Producer type categories for build callbacks
+enum ProducerType
+{
+	PRODUCER_UNKNOWN = 0,
+	PRODUCER_FACTORY,           // Factory and Recycler buildings
+	PRODUCER_ARMORY,            // Armory
+	PRODUCER_CONSTRUCTIONRIG,   // Construction Rig & Tracked Rig
+	PRODUCER_DEPLOYBUILDING,    // Deploy Buildings & Recycler Vehicles
+	PRODUCER_SCAVENGER          // Scavenger (deploying into Extractor)
+};
+
 enum PathType;
 
 #if MISN_INTERNAL
@@ -153,6 +171,11 @@ class AiPath;
 #define RGB(r,g,b) (0xFF000000|(r)<<16|(g)<<8|(b))
 #define RGBA_MAKE(r, g, b, a) \
 ((unsigned long) (((a) << 24) | ((r) << 16) | ((g) << 8) | (b))) 
+
+#define RGBA_GETALPHA(rgb)      ((rgb) >> 24)
+#define RGBA_GETRED(rgb)        (((rgb) >> 16) & 0xff)
+#define RGBA_GETGREEN(rgb)      (((rgb) >> 8) & 0xff)
+#define RGBA_GETBLUE(rgb)       ((rgb) & 0xff)
 
 #define WHITE RGB(255,255,255)
 #define GREEN RGB(0,255,0)
@@ -422,6 +445,15 @@ typedef PreExplosionJoltReturnCodes(DLLAPI *PreExplosionJoltCallback)(const int 
 // and reference bounce velocity and spin omega that can be modified.
 typedef PreCollisionReturnCodes(DLLAPI *PreCollisionCallback)(const int curWorld, Handle craftHandle, Handle colliderHandle, const char* pCraftODF, const char* pColliderODF, Vector &bounceVel, Vector &spinOmega);
 
+// Typedef for PreBuildQueue callback. Called when construction/upgrade/deployment is about to be queued or started.
+// Returns a code detailing whether to allow or deny the build.
+typedef PreBuildReturnCodes(DLLAPI *PreBuildQueueCallback)(const int curWorld, ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource);
+
+// Typedef for PostBuildFinish callback. Called when an item, building, or upgrade finishes construction.
+typedef void (DLLAPI *PostBuildFinishCallback)(const int curWorld, ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hBuiltItem, Handle hUpgradeSource);
+
+// Typedef for PostBuildCancel callback. Called when a build/upgrade/deployment is cancelled or undeployed.
+typedef void (DLLAPI *PostBuildCancelCallback)(const int curWorld, ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource);
 
 // functions called by mission
 // Changes in MisnImport do _NOT_ require changes to LATEST_DLL_VERSION
@@ -518,6 +550,9 @@ struct MisnExport2
 	PreMagnetPushOrdnanceCallback m_pPreMagnetPushOrdnanceCallback;
 	PreExplosionJoltCallback	m_pPreExplosionJoltCallback;
 	PreCollisionCallback		m_pPreCollisionCallback;
+	PreBuildQueueCallback		m_pPreBuildQueueCallback;
+	PostBuildFinishCallback		m_pPostBuildFinishCallback;
+	PostBuildCancelCallback		m_pPostBuildCancelCallback;
 
 	// Constructor - sets all callbacks to unsubscribed
 	MisnExport2()
@@ -535,6 +570,9 @@ struct MisnExport2
 		m_pPreMagnetPushOrdnanceCallback = NULL;
 		m_pPreExplosionJoltCallback = NULL;
 		m_pPreCollisionCallback = NULL;
+		m_pPreBuildQueueCallback = NULL;
+		m_pPostBuildFinishCallback = NULL;
+		m_pPostBuildCancelCallback = NULL;
 	}
 };
 
@@ -3211,4 +3249,9 @@ DLLEXPORT void DLLAPI PlayPositionalAudioRumble(const char *soundName, Handle h,
 // Returns true if any scripted vibration or audio haptic voice is currently active on the SCRIPT channel.
 DLLEXPORT bool DLLAPI IsRumbleActive(void);
 
+// Callbacks to set items in MisnExport2 - notes that the DLL would like
+// to set build callbacks.
+DLLEXPORT void DLLAPI SetPreBuildQueueCallback(PreBuildQueueCallback callback);
+DLLEXPORT void DLLAPI SetPostBuildFinishCallback(PostBuildFinishCallback callback);
+DLLEXPORT void DLLAPI SetPostBuildCancelCallback(PostBuildCancelCallback callback);
 #endif

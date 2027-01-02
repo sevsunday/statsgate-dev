@@ -7,8 +7,14 @@
 
 namespace statsgate
 {
-	inline const char* version = "1.0.0-beta.5";
+	inline const char* version = "1.0.0-beta.6";
 	inline const std::filesystem::path mod_folder = exu2::GetMyDocs() / "statsgate";
+
+	// From 2.0.210 the game reports build events itself through MisnExport2
+	inline bool game_has_build_callbacks()
+	{
+		return exu2::GetGameMinorVersion() >= 210;
+	}
 
 	bool check_singleton();
 

@@ -1,9 +1,48 @@
 #include <Windows.h>
 #include <Tlhelp32.h>
 
+#include <array>
 #include <filesystem>
+#include <format>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
+
+#pragma comment(lib, "version.lib")
+
+// Keep in sync with the versions in Extra Utilities 2, it closes the game on any other version
+constexpr std::array<std::pair<int, int>, 6> SUPPORTED_GAME_VERSIONS {{
+    { 205, 3 }, { 206, 9 }, { 206, 10 }, { 207, 0 }, { 208, 0 }, { 210, 2 }
+}};
+
+void CheckGameVersion(HANDLE process)
+{
+    std::wstring path(32768, L'\0');
+    DWORD length = static_cast<DWORD>(path.size());
+    if (!QueryFullProcessImageNameW(process, 0, path.data(), &length))
+        throw std::runtime_error("Couldn't find the path of battlezone2.exe");
+    path.resize(length);
+
+    DWORD size = GetFileVersionInfoSizeW(path.c_str(), nullptr);
+    std::vector<BYTE> data(size);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT infoSize = 0;
+    if (!size || !GetFileVersionInfoW(path.c_str(), 0, size, data.data())
+        || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<LPVOID*>(&info), &infoSize))
+        throw std::runtime_error("Couldn't read the version of battlezone2.exe");
+
+    const int minor = HIWORD(info->dwFileVersionLS);
+    const int patch = LOWORD(info->dwFileVersionLS);
+    for (const auto& [supportedMinor, supportedPatch] : SUPPORTED_GAME_VERSIONS)
+    {
+        if (minor == supportedMinor && patch == supportedPatch)
+            return;
+    }
+
+    throw std::runtime_error(std::format("Statsgate does not support game version 2.0.{}.{} yet. "
+        "The recorder was not started, and your game is not affected.", minor, patch));
+}
 
 HMODULE GetRemoteModuleHandle(DWORD processId, const char* moduleName)
 {
@@ -55,6 +94,8 @@ int main()
         HANDLE targetHandle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processID);
         if (!targetHandle)
             throw std::runtime_error("OpenProcess failed");
+
+        CheckGameVersion(targetHandle);
 
         const size_t dllBytes = dll.size() + 1; // include null terminator
         void* remoteBuffer = VirtualAllocEx(targetHandle, nullptr, dllBytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);

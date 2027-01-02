@@ -1,12 +1,25 @@
 #include "mission_hook.h"
 
+#include "statsgate.h"
 #include "thread_guard.h"
 
 #include <ExtraUtils.h>
 
+#include <cstddef>
+#include <cstring>
 
 namespace statsgate
 {
+	// MisnExport2 has grown over time, so only touch the part that the running game really has
+	static size_t game_export2_size()
+	{
+		if (game_has_build_callbacks())
+			return sizeof(MisnExport2);
+		if (exu2::GetGameMinorVersion() >= 207)
+			return offsetof(MisnExport2, m_pPreBuildQueueCallback);
+		return offsetof(MisnExport2, m_pPreMagnetPushCallback);
+	}
+
 	mission_hook::mission_hook(const MisnExport& hooks, const MisnExport2& hooks2)
 		: old_mission(MisnExport()), old_mission2(MisnExport2()), hooks(hooks), hooks2(hooks2)
 	{
@@ -23,7 +36,7 @@ namespace statsgate
 		}
 		if (current_export2)
 		{
-			*current_export2 = old_mission2;
+			std::memcpy(current_export2, &old_mission2, game_export2_size());
 		}
 	}
 
@@ -57,7 +70,8 @@ namespace statsgate
 		misnImport = *current_export->misnImport;
 
 		current_export2 = const_cast<MisnExport2*>(exu2::GetMissionExport2());
-		old_mission2 = *current_export2;
+		old_mission2 = MisnExport2();
+		std::memcpy(&old_mission2, current_export2, game_export2_size());
 		if (hooks2.m_pChatMessageSentCallback)
 			current_export2->m_pChatMessageSentCallback = hooks2.m_pChatMessageSentCallback;
 		if (hooks2.m_pPostTargetChangedCallback)
@@ -80,6 +94,15 @@ namespace statsgate
             current_export2->m_pPreMagnetPushCallback = hooks2.m_pPreMagnetPushCallback;
         if (hooks2.m_pPreMagnetPushOrdnanceCallback)
             current_export2->m_pPreMagnetPushOrdnanceCallback = hooks2.m_pPreMagnetPushOrdnanceCallback;
+		if (game_has_build_callbacks())
+		{
+			if (hooks2.m_pPreBuildQueueCallback)
+				current_export2->m_pPreBuildQueueCallback = hooks2.m_pPreBuildQueueCallback;
+			if (hooks2.m_pPostBuildFinishCallback)
+				current_export2->m_pPostBuildFinishCallback = hooks2.m_pPostBuildFinishCallback;
+			if (hooks2.m_pPostBuildCancelCallback)
+				current_export2->m_pPostBuildCancelCallback = hooks2.m_pPostBuildCancelCallback;
+		}
 
 		hooks_enabled = true;
 	}
@@ -89,7 +112,9 @@ namespace statsgate
 		// The game automatically cleans up the current mission export so no need here
 		hooks_enabled = false;
 		current_export = nullptr;
+		current_export2 = nullptr;
 		old_mission = MisnExport();
+		old_mission2 = MisnExport2();
 	}
 
 	void mission_hook::update()

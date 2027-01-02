@@ -48,6 +48,9 @@ namespace statsgate
 		.m_pPostBulletInitCallback = stat_client::BulletInit,
 		.m_pPreDamageCallback = stat_client::PreDamage,
 		.m_pPostPickupPowerupCallback = stat_client::PickupPowerup,
+		.m_pPreBuildQueueCallback = stat_client::BuildQueue,
+		.m_pPostBuildFinishCallback = stat_client::BuildFinish,
+		.m_pPostBuildCancelCallback = stat_client::BuildCancel,
 	};
 
     void stat_client::AddObject(Handle h)
@@ -116,6 +119,30 @@ namespace statsgate
 		client()->record_damage(curWorld, h, pContext, dmg);
 		if (auto* cb = client()->hooks.get_mission2().m_pPreDamageCallback)
 			cb(curWorld, h, pContext, dmg);
+	}
+
+	PreBuildReturnCodes stat_client::BuildQueue(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource)
+	{
+		PreBuildReturnCodes result = PREBUILD_ALLOW;
+		if (auto* cb = client()->hooks.get_mission2().m_pPreBuildQueueCallback)
+			result = cb(curWorld, producerType, hBuilder, builderTeam, pItemODF, hUpgradeSource);
+		if (result != PREBUILD_DENY) // the mission can refuse a build, then it never happens
+			client()->record_game_build_event(curWorld, producerType, hBuilder, builderTeam, exu2::BuildEventType::QUEUE, pItemODF, 0);
+		return result;
+	}
+
+	void stat_client::BuildFinish(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hBuiltItem, Handle hUpgradeSource)
+	{
+		client()->record_game_build_event(curWorld, producerType, hBuilder, builderTeam, exu2::BuildEventType::BUILD, pItemODF, hBuiltItem);
+		if (auto* cb = client()->hooks.get_mission2().m_pPostBuildFinishCallback)
+			cb(curWorld, producerType, hBuilder, builderTeam, pItemODF, hBuiltItem, hUpgradeSource);
+	}
+
+	void stat_client::BuildCancel(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource)
+	{
+		client()->record_game_build_event(curWorld, producerType, hBuilder, builderTeam, exu2::BuildEventType::CANCEL, pItemODF, 0);
+		if (auto* cb = client()->hooks.get_mission2().m_pPostBuildCancelCallback)
+			cb(curWorld, producerType, hBuilder, builderTeam, pItemODF, hUpgradeSource);
 	}
 
 	void stat_client::BuildEvent(int curWorld, exu2::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* buildItemOdf, Handle buildItem)
@@ -432,6 +459,42 @@ namespace statsgate
 		}
 	}
 
+	// Converts a build event from the game's own callbacks into the same form the Extra Utilities 2 hooks give
+	void stat_client::record_game_build_event(int curWorld, ::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* item, Handle buildItem)
+	{
+		if (curWorld != 0 || !recording)
+			return;
+
+		exu2::ProducerType producer_type;
+		switch (producerType)
+		{
+			case PRODUCER_FACTORY: producer_type = exu2::ProducerType::FACTORY; break;
+			case PRODUCER_ARMORY: producer_type = exu2::ProducerType::ARMORY; break;
+			case PRODUCER_CONSTRUCTIONRIG: producer_type = exu2::ProducerType::CONSTRUCTOR; break;
+			default: return; // deploying recyclers and scavengers were never recorded
+		}
+
+		if (producer_type == exu2::ProducerType::CONSTRUCTOR)
+		{
+			// Ordering a new building sends a cancel right before its queue event,
+			// so a cancel only counts if this constructor has an open build
+			if (event == exu2::BuildEventType::QUEUE)
+				open_constructor_builds.insert(producer);
+			else if (open_constructor_builds.erase(producer) == 0 && event == exu2::BuildEventType::CANCEL)
+				return;
+		}
+
+		// The game gives "fvscav_vsr:1", "fbkiln_vsr" and "apiong", recordings have "fvscav_vsr.odf", "fbkiln_vsr.odf"
+		// and "apiong", except that a finished armory item does have the extension
+		std::string odf = item ? item : "";
+		odf = odf.substr(0, odf.find(':'));
+		const bool no_extension = producer_type == exu2::ProducerType::ARMORY && event != exu2::BuildEventType::BUILD;
+		if (!odf.empty() && !no_extension && !odf.ends_with(".odf"))
+			odf += ".odf";
+
+		record_build_event(curWorld, producer_type, producer, producerTeam, event, odf.c_str(), buildItem);
+	}
+
 	void stat_client::record_resource_state(UpdateTick* tick)
 	{
 		auto* team1 = tick->mutable_team1_resources();
@@ -497,7 +560,9 @@ namespace statsgate
 		session_identifier = std::format("{:%Y-%m-%d-%H-%M-%S}", std::chrono::floor<std::chrono::seconds>(now));
 		exu2::PrintConsoleMessage("Started stat session {}", session_identifier);
 
-		exu2::SetBuildEventCallback(stat_client::BuildEvent);
+		open_constructor_builds.clear();
+		if (!game_has_build_callbacks())
+			exu2::SetBuildEventCallback(stat_client::BuildEvent);
 		// exu2::SetMagnetForceCallback(cb);
 
 		StatHeader header;

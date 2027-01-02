@@ -26,11 +26,19 @@ namespace statsgate
 		PostBulletInitCallback		m_pPostBulletInitCallback = nullptr;
 		PreDamageCallback			m_pPreDamageCallback = nullptr;
 		PostPickupPowerupCallback	m_pPostPickupPowerupCallback = nullptr;
+		PreMagnetPushCallback		m_pPreMagnetPushCallback = nullptr;
+		PreMagnetPushOrdnanceCallback m_pPreMagnetPushOrdnanceCallback = nullptr;
+		PreExplosionJoltCallback	m_pPreExplosionJoltCallback = nullptr;
+		PreCollisionCallback		m_pPreCollisionCallback = nullptr;
+		PreBuildQueueCallback		m_pPreBuildQueueCallback = nullptr;
+		PostBuildFinishCallback		m_pPostBuildFinishCallback = nullptr;
+		PostBuildCancelCallback		m_pPostBuildCancelCallback = nullptr;
 
 		// Make it convertable to stock this is stupid lol idk why you can't just cast
 		// it has the same memory layout
 		operator ::MisnExport2() const
 		{
+			static_assert(sizeof(MisnExport2) == sizeof(::MisnExport2), "update this struct to match ScriptUtils.h");
 			::MisnExport2 e;
 			std::memcpy(&e, this, sizeof(MisnExport2));
 			return e;
@@ -71,6 +79,7 @@ namespace statsgate
 		void record_bullet_init(Handle shooterHandle, const Matrix& ordnanceMat, const Vector& ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 		void record_damage(const int curWorld, Handle h, const char* pContext, const DAMAGE& dmg);
 		void record_build_event(int curWorld, exu2::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* buildItemOdf, Handle buildItem);
+		void record_game_build_event(int curWorld, ::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* item, Handle buildItem);
 		void record_resource_state(UpdateTick* tick);
         void record_pool_planted(Handle h);
 
@@ -93,7 +102,12 @@ namespace statsgate
 		static void BulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 		static void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE& dmg);
 
-		// Extra Utilities 2
+		// MisnExport2 build callbacks, 2.0.210 and up
+		static PreBuildReturnCodes BuildQueue(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource);
+		static void BuildFinish(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hBuiltItem, Handle hUpgradeSource);
+		static void BuildCancel(const int curWorld, ::ProducerType producerType, Handle hBuilder, int builderTeam, const char* pItemODF, Handle hUpgradeSource);
+
+		// Extra Utilities 2, used for build events before 2.0.210
 		static void BuildEvent(int curWorld, exu2::ProducerType producerType, Handle producer, int producerTeam, exu2::BuildEventType event, const char* buildItemOdf, Handle buildItem);
 
 	private:
@@ -131,6 +145,7 @@ namespace statsgate
 
 		std::unordered_map<uint64_t, PlayerInfo> player_list; // list of players that appeared in the session
 		std::vector<Handle> current_tick_handles;
+		std::unordered_set<Handle> open_constructor_builds; // constructors with a queued building that hasn't finished
 
 		// Helper functions
 		static void register_instance(stat_client* self);
