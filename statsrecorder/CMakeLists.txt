@@ -13,6 +13,7 @@ target_sources(statsgate PRIVATE
     freestanding_client.cpp
     lua_client.cpp
     mission_hook.cpp
+    session_file.cpp
     stat_client.cpp
     statsgate.cpp
     statsgate.pb.cc

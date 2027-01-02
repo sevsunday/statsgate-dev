@@ -3,12 +3,15 @@
 #include "dll_client.h"
 #include "mission_hook.h"
 #include "statsgate.h"
+#include "text.h"
 #include "statsgate.pb.h"
 
 #include <glaze/glaze.hpp>
 #include <glaze/toml.hpp>
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -91,6 +94,11 @@ namespace statsgate
 		void poll_tick(); // this function does polling and records handles before record_update()
 		void last_tick();
 
+		void save_checkpoint(); // adds everything recorded since the last checkpoint to the partial file
+		bool save_recording();
+		void recover_partials();
+		std::filesystem::path partial_path() const;
+
 		// MisnExport
         static void AddObject(Handle h);
 		static void Update();
@@ -130,7 +138,7 @@ namespace statsgate
 
 		static inline const config default_config {
 			.enable_recorder = true,
-			.output_directory = (mod_folder / "stats").string(),
+			.output_directory = to_utf8((mod_folder / "stats").wstring()),
 			.output_format = output_format::proto
 		};
 
@@ -143,6 +151,15 @@ namespace statsgate
 
 		ClientStatSession stat_session;
 		std::string session_identifier; // will be a timestamp formatted like OBS recordings
+
+		// The match is also saved to a partial file while it is being played, in case the game crashes
+		static constexpr auto CHECKPOINT_INTERVAL = std::chrono::minutes(1);
+		static inline const std::filesystem::path partial_folder = mod_folder / "partial";
+		std::chrono::steady_clock::time_point last_checkpoint;
+		int checkpoint_events = 0; // how many events are in the partial file
+		std::unordered_set<uint64_t> checkpoint_players; // the players that are in the partial file
+		bool checked_partials = false;
+		int recovered_count = 0;
 
 		static inline stat_client* current_instance = nullptr;
 		mission_hook hooks;
